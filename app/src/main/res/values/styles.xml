@@ -63,6 +63,20 @@
         <item name="android:windowBackground">@android:color/black</item>
     </style>
 
+    <style name="QuickMenu" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@drawable/quick_menu_background</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.4</item>
+        <item name="android:windowAnimationStyle">@style/QuickMenu.Animation</item>
+    </style>
+
+    <style name="QuickMenu.Animation" parent="">
+        <item name="android:windowEnterAnimation">@anim/quick_menu_in</item>
+        <item name="android:windowExitAnimation">@anim/quick_menu_out</item>
+    </style>
+
     <declare-styleable name="ApertureViewGroup">
         <attr name="aperture_color1" format="color" />
         <attr name="aperture_color2" format="color" />

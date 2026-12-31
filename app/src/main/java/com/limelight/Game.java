@@ -47,7 +47,6 @@ import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamContainer;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ExternalDisplayControlActivity;
-import com.limelight.utils.MouseModeOption;
 import com.limelight.utils.PanZoomHandler;
 import com.limelight.utils.PerformanceDataTracker;
 import com.limelight.utils.ServerHelper;
@@ -116,6 +115,7 @@ import androidx.preference.PreferenceManager;
 import android.os.Looper;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Queue;
@@ -4160,21 +4160,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     }
 
     /**
-     * Displays a dialog allowing the user to select a mouse input mode.
+     * The mouse modes the user can choose from, and what choosing them does.
      *
-     * Behavior:
-     * - On regular displays, all available mouse modes are shown.
+     * - On regular displays, all available mouse modes are included.
      * - On secondary displays (e.g. Samsung DeX), only a limited set of modes are allowed:
      *   "Trackpad Natural", "Trackpad Gaming", and "Disabled".
      * - An additional option to toggle the local mouse cursor is always included.
-     *
-     * When the user selects a mode:
-     * - If it's the toggle option, the local mouse cursor mode is toggled.
-     * - Otherwise, the selected mode is applied and saved to shared preferences.
-     *
-     * @param context The context to use to decide where to show the dialog.
      */
-    public void selectMouseMode(Context context){
+    public Map<String, Runnable> getMouseModes() {
         String[] allModes = getResources().getStringArray(R.array.mouse_mode_names);
 
         Set<String> allowedLabels = new HashSet<>(Arrays.asList(
@@ -4183,43 +4176,23 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 getString(R.string.mouse_mode_disabled)
         ));
 
-        List<MouseModeOption> options = new ArrayList<>();
-
+        Map<String, Runnable> modes = new LinkedHashMap<>();
         for (int i = 0; i < allModes.length; i++) {
-            String label = allModes[i];
-            boolean isAllowed = !isOnExternalDisplay() || allowedLabels.contains(label);
-            if (isAllowed) {
-                options.add(new MouseModeOption(i, label));
+            final int mode = i;
+            if (!isOnExternalDisplay() || allowedLabels.contains(allModes[i])) {
+                modes.put(allModes[i], () -> {
+                    applyMouseMode(mode);
+                    if (prefConfig.rememberMouseMode) {
+                        ProfilesManager.getInstance().getOverlayingSharedPreferences(this)
+                                .edit()
+                                .putString("mouse_mode_list", String.valueOf(mode))
+                                .apply();
+                    }
+                });
             }
         }
-
-        options.add(new MouseModeOption(-1, getString(R.string.toggle_local_mouse_cursor)));
-
-        String[] labels = new String[options.size()];
-        for (int i = 0; i < options.size(); i++) {
-            labels[i] = options.get(i).label;
-        }
-        final MouseModeOption[] optionArray = options.toArray(new MouseModeOption[0]);
-
-        new AlertDialog.Builder(context)
-                .setTitle(getString(R.string.game_menu_select_mouse_mode))
-                .setItems(labels, (dialog, which) -> {
-                    dialog.dismiss();
-                    MouseModeOption selected = optionArray[which];
-                    if (selected.index == -1) {
-                        toggleMouseLocalCursor();
-                    } else {
-                        applyMouseMode(selected.index);
-                        if (prefConfig.rememberMouseMode) {
-                            ProfilesManager.getInstance().getOverlayingSharedPreferences(this)
-                                    .edit()
-                                    .putString("mouse_mode_list", String.valueOf(selected.index))
-                                    .apply();
-                        }
-                    }
-                })
-                .create()
-                .show();
+        modes.put(getString(R.string.toggle_local_mouse_cursor), this::toggleMouseLocalCursor);
+        return modes;
     }
 
     //本地鼠标光标切换
@@ -4280,6 +4253,22 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         // Always exit zoom mode if mouse mode has changed
         isPanZoomMode = false;
         updateZoomButtonAppearance();
+    }
+
+    public boolean isHUDEnabled() {
+        return prefConfig.enablePerfOverlay;
+    }
+
+    public boolean isVirtualControllerEnabled() {
+        return prefConfig.onscreenController;
+    }
+
+    public boolean isTouchSensitivityEnabled() {
+        return prefConfig.enableTouchSensitivity;
+    }
+
+    public boolean isFloatingButtonVisible() {
+        return floatingMenuButton != null && floatingMenuButton.getVisibility() == View.VISIBLE;
     }
 
     public void toggleHUD() {

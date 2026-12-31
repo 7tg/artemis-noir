@@ -2526,7 +2526,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             // Sometimes we'll get a spurious key up event on controller disconnect.
             // Make sure it's real by checking that the key is actually down before taking
             // any action.
-            if ((context.inputMap & ControllerPacket.PLAY_FLAG) != 0 &&
+            if ((context.inputMap & ControllerPacket.PLAY_FLAG) != 0 && !context.menuChordPending &&
                     context.startUpTime - context.startDownTime > ControllerHandler.START_DOWN_TIME_MOUSE_MODE_MS) {
                 if (prefConfig.enableBackMenu && context.backMenuPending){
                     //todo 展示快捷菜单
@@ -2724,6 +2724,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             // All buttons from the quit combo are lifted. Finish the activity now.
             activityContext.finish();
         }
+        else if (context.menuChordPending && context.inputMap == 0) {
+            // Only now, because the menu's window gets the release of anything still held
+            context.menuChordPending = false;
+            gestures.showGameMenu(context);
+        }
 
         return true;
     }
@@ -2906,6 +2911,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             // Wait for the combo to lift and then finish the activity
             context.pendingExit = true;
         }
+
+        // Start+Select and nothing else opens the quick menu. Without a mode button it acts as one instead.
+        context.menuChordPending = prefConfig.enableBackMenu && context.hasMode &&
+                context.inputMap == (ControllerPacket.PLAY_FLAG | ControllerPacket.BACK_FLAG);
 
         // Start+LB acts like select for controllers with one button
         if (!context.hasSelect) {
@@ -3231,6 +3240,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public long startDownTime = 0;
         public long startUpTime = 0;
         public boolean backMenuPending = false;
+        public boolean menuChordPending = false;
 
         public final Runnable batteryStateUpdateRunnable = new Runnable() {
             @Override

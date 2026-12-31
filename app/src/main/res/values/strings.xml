@@ -753,4 +753,15 @@
 
     <string name="title_checkbox_full_screen">Enable Full Screen</string>
     <string name="summary_checkbox_full_screen">Hide system bars with immersive mode</string>
+    <string name="quick_menu_pc">PC</string>
+    <string name="quick_menu_controls">Quick Controls</string>
+    <string name="quick_menu_brightness">Brightness</string>
+    <string name="quick_menu_battery">%1$d%%</string>
+    <string name="quick_menu_on">On</string>
+    <string name="quick_menu_off">Off</string>
+    <string name="quick_menu_performance">Performance Overlay</string>
+    <string name="quick_menu_onscreen_controller">On-Screen Controller</string>
+    <string name="quick_menu_zoom">Pan/Zoom</string>
+    <string name="quick_menu_touch_sensitivity">Touch Sensitivity</string>
+    <string name="quick_menu_floating_button">Floating Button</string>
 </resources>

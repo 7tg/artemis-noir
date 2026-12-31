@@ -1,29 +1,26 @@
 package com.limelight;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
-import android.os.Looper;
 import android.text.TextUtils;
-import android.view.ContextThemeWrapper;
-import android.view.View;
-import android.view.ViewTreeObserver;
-import android.view.Window;
-import android.widget.ArrayAdapter;
 import android.widget.Toast;
 
 import com.limelight.binding.input.GameInputDevice;
 import com.limelight.binding.input.KeyboardTranslator;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.ui.QuickMenu;
 import com.limelight.utils.KeyConfigHelper;
 import com.limelight.utils.KeyMapper;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 /**
  * Provide options for ongoing Game Stream.
@@ -58,7 +55,8 @@ public class GameMenu implements Game.GameMenuCallbacks {
     private final Game game;
     private final Context dialogScreenContext;
 
-    private AlertDialog currentDialog;
+    private QuickMenu currentDialog;
+    private GameInputDevice device; // the controller that opened the menu, if any
 
     public GameMenu(Game game, Context dialogScreenContext) {
         this.game = game;
@@ -93,63 +91,32 @@ public class GameMenu implements Game.GameMenuCallbacks {
         runnable.run();
     }
 
-    private void run(MenuOption option) {
-        if (option.runnable == null) {
-            return;
-        }
-
-        if (option.withGameFocus) {
-            runWithGameFocus(option.runnable);
-        } else {
-            option.runnable.run();
-        }
+    /** Closes the menu and waits for the game to have focus again before running the action. */
+    private QuickMenu.Item item(int icon, int title, Runnable action) {
+        return new QuickMenu.Item(icon, getString(title), () -> runWithGameFocus(action));
     }
 
-    private void showMenuDialog(String title, MenuOption[] options) {
-        int themeResId = game.getApplicationInfo().theme;
+    private QuickMenu.Item toggle(int icon, int title, BooleanSupplier state, Runnable action) {
+        return new QuickMenu.Item(icon, getString(title),
+                () -> getString(state.getAsBoolean() ? R.string.quick_menu_on : R.string.quick_menu_off), false, action);
+    }
 
-        Context themedContext = new ContextThemeWrapper(dialogScreenContext, themeResId);
-        AlertDialog.Builder builder = new AlertDialog.Builder(themedContext);
-        builder.setTitle(title);
+    private QuickMenu.Item page(int icon, int title, Runnable showPage) {
+        return new QuickMenu.Item(icon, getString(title), null, false, showPage);
+    }
 
-        final ArrayAdapter<String> actions = new ArrayAdapter<>(themedContext, android.R.layout.simple_list_item_1);
-
-        builder.setAdapter(actions, (dialog, which) -> {
-            String label = actions.getItem(which);
-            for (MenuOption option : options) {
-                if (label != null && label.equals(option.label)) {
-                    run(option);
-                    break;
-                }
-            }
-        });
-
-        builder.setOnCancelListener(dialog -> hideMenu());
-
-        if (currentDialog != null) {
-            currentDialog.dismiss();
+    private List<QuickMenu.Item> toItems(int icon, List<MenuOption> options) {
+        List<QuickMenu.Item> items = new ArrayList<>();
+        for (MenuOption option : options) {
+            items.add(new QuickMenu.Item(icon, option.label,
+                    option.withGameFocus ? () -> runWithGameFocus(option.runnable) : option.runnable));
         }
-        currentDialog = builder.show();
+        return items;
+    }
 
-        Window window = currentDialog.getWindow();
-
-        if (window != null) {
-            View decorView = window.getDecorView();
-            decorView.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
-                @Override
-                public void onGlobalLayout() {
-
-                    decorView.getViewTreeObserver().removeOnGlobalLayoutListener(this);
-
-                    new Handler(Looper.getMainLooper()).post(() -> {
-                        for (MenuOption option : options) {
-                            actions.add(option.label);
-                        }
-                        actions.notifyDataSetChanged();
-                    });
-                }
-            });
-        }
+    /** Shows a second level page. Back returns to the first one. */
+    private void showPage(int title, List<QuickMenu.Item> items) {
+        currentDialog.setPage(Collections.singletonList(new QuickMenu.Section(getString(title), items)), this::showMainPage);
     }
 
     private void showSpecialKeysMenu() {
@@ -237,100 +204,85 @@ public class GameMenu implements Game.GameMenuCallbacks {
                 Toast.makeText(game,getString(R.string.wrong_import_format),Toast.LENGTH_SHORT).show();
             }
         }
-        options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
 
-        showMenuDialog(getString(R.string.game_menu_send_keys), options.toArray(new MenuOption[options.size()]));
+        showPage(R.string.game_menu_send_keys, toItems(R.drawable.ic_quick_keyboard, options));
     }
 
-    private void showAdvancedMenu(GameInputDevice device) {
+    private void showMouseModes() {
+        List<QuickMenu.Item> items = new ArrayList<>();
+        for (Map.Entry<String, Runnable> mode : game.getMouseModes().entrySet()) {
+            items.add(new QuickMenu.Item(R.drawable.ic_quick_touch, mode.getKey(), () -> runWithGameFocus(mode.getValue())));
+        }
+        showPage(R.string.game_menu_select_mouse_mode, items);
+    }
+
+    private void showAdvancedMenu() {
+        List<QuickMenu.Item> items = new ArrayList<>();
+        items.add(toggle(R.drawable.ic_quick_tune, R.string.quick_menu_floating_button, game::isFloatingButtonVisible, game::toggleFloatingButtonVisibility));
+        items.add(item(R.drawable.ic_quick_keyboard, R.string.game_menu_toggle_keyboard_model, game::toggleKeyboardController));
+        items.add(item(R.drawable.ic_quick_keyboard, R.string.game_menu_toggle_virtual_keyboard_model, game::toggleFullKeyboard));
+        items.add(item(R.drawable.ic_quick_stats, R.string.game_menu_task_manager,
+                () -> sendKeys(new short[]{KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_LSHIFT, KeyboardTranslator.VK_ESCAPE})));
+        items.add(toggle(R.drawable.ic_quick_touch, R.string.quick_menu_touch_sensitivity, game::isTouchSensitivityEnabled, game::switchTouchSensitivity));
+        if (dialogScreenContext == game) {
+            items.add(item(R.drawable.ic_quick_rotate, R.string.game_menu_rotate_screen, game::rotateScreen));
+        }
+        showPage(R.string.game_menu_advanced, items);
+    }
+
+    private void showServerCmds() {
         List<MenuOption> options = new ArrayList<>();
+        ArrayList<String> serverCmds = game.getServerCmds();
+        for (int i = 0; i < serverCmds.size(); i++) {
+            final int index = i;
+            options.add(new MenuOption(serverCmds.get(i), true, () -> game.sendExecServerCmd(index)));
+        }
+        showPage(R.string.game_menu_server_cmd, toItems(R.drawable.ic_quick_terminal, options));
+    }
+
+    private void showMainPage() {
+        List<QuickMenu.Item> pc = new ArrayList<>();
+        pc.add(page(R.drawable.ic_quick_keyboard, R.string.game_menu_send_keys, this::showSpecialKeysMenu));
+        // Only Apollo has these
+        if (!game.getServerCmds().isEmpty()) {
+            pc.add(page(R.drawable.ic_quick_terminal, R.string.game_menu_server_cmd, this::showServerCmds));
+        }
+        pc.add(new QuickMenu.Item(R.drawable.ic_quick_close, getString(R.string.game_menu_disconnect), game::disconnect));
+        pc.add(new QuickMenu.Item(R.drawable.ic_quick_power, getString(R.string.game_menu_quit_session), game::quit));
+
+        List<QuickMenu.Item> quick = new ArrayList<>();
+        if (dialogScreenContext == game) {
+            quick.add(QuickMenu.BRIGHTNESS);
+        }
+        quick.add(toggle(R.drawable.ic_quick_stats, R.string.quick_menu_performance, game::isHUDEnabled, game::toggleHUD));
         if (game.allowChangeMouseMode) {
-            options.add(new MenuOption(getString(R.string.game_menu_select_mouse_mode), true, () -> game.selectMouseMode(dialogScreenContext)));
+            quick.add(page(R.drawable.ic_quick_touch, R.string.game_menu_select_mouse_mode, this::showMouseModes));
         }
-        
-        options.add(new MenuOption(getString(R.string.game_menu_toggle_hud), true, game::toggleHUD));
-        options.add(new MenuOption(getString(R.string.game_menu_toggle_floating_button), true, game::toggleFloatingButtonVisibility));
-        options.add(new MenuOption(getString(R.string.game_menu_toggle_keyboard_model), true, game::toggleKeyboardController));
         if (!game.isOnExternalDisplay()) {
-            options.add(new MenuOption(getString(R.string.game_menu_toggle_virtual_model), true, game::toggleVirtualController));
+            quick.add(toggle(R.drawable.ic_quick_gamepad, R.string.quick_menu_onscreen_controller, game::isVirtualControllerEnabled, game::toggleVirtualController));
         }
-        options.add(new MenuOption(getString(R.string.game_menu_toggle_virtual_keyboard_model), true, game::toggleFullKeyboard));
-        options.add(new MenuOption(getString(R.string.game_menu_task_manager), true, () -> sendKeys(new short[]{KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_LSHIFT, KeyboardTranslator.VK_ESCAPE})));
-
-        // **FIXED:** This is a UI navigation action, so it should not use withGameFocus.
-        options.add(new MenuOption(getString(R.string.game_menu_send_keys), () -> {
-            hideMenu();
-            showSpecialKeysMenu();
-        }));
-
-        options.add(new MenuOption(getString(R.string.game_menu_switch_touch_sensitivity_model), true, game::switchTouchSensitivity));
         if (device != null) {
-            options.addAll(device.getGameMenuOptions());
+            quick.addAll(toItems(R.drawable.ic_quick_gamepad, device.getGameMenuOptions()));
         }
-        options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
-        showMenuDialog(getString(R.string.game_menu_advanced), options.toArray(new MenuOption[options.size()]));
-    }
+        quick.add(toggle(R.drawable.ic_quick_zoom, R.string.quick_menu_zoom, game::isZoomModeEnabled, game::toggleZoomMode));
+        quick.add(item(R.drawable.ic_quick_keyboard, R.string.game_menu_toggle_keyboard, game::toggleKeyboard));
+        quick.add(item(R.drawable.ic_quick_upload, R.string.game_menu_upload_clipboard, () -> game.sendClipboard(true)));
+        quick.add(item(R.drawable.ic_quick_download, R.string.game_menu_fetch_clipboard, () -> game.getClipboard(0)));
+        quick.add(page(R.drawable.ic_quick_tune, R.string.game_menu_advanced, this::showAdvancedMenu));
 
-    private void showServerCmd(ArrayList<String> serverCmds) {
-        List<MenuOption> options = new ArrayList<>();
-
-        AtomicInteger index = new AtomicInteger(0);
-        for (String str : serverCmds) {
-            final int finalI = index.getAndIncrement();
-            options.add(new MenuOption("> " + str, true, () -> game.sendExecServerCmd(finalI)));
-        };
-
-        options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
-
-        showMenuDialog(getString(R.string.game_menu_server_cmd), options.toArray(new MenuOption[options.size()]));
+        currentDialog.setPage(Arrays.asList(
+                new QuickMenu.Section(getString(R.string.quick_menu_pc), pc),
+                new QuickMenu.Section(getString(R.string.quick_menu_controls), quick)), null);
     }
 
     public void showMenu(GameInputDevice device) {
-        List<MenuOption> options = new ArrayList<>();
-
-        options.add(new MenuOption(getString(R.string.game_menu_disconnect), game::disconnect));
-
-        options.add(new MenuOption(getString(R.string.game_menu_quit_session), game::quit));
-
-        options.add(new MenuOption(getString(R.string.game_menu_upload_clipboard), true,
-                () -> game.sendClipboard(true)));
-
-        options.add(new MenuOption(getString(R.string.game_menu_fetch_clipboard), true,
-                () -> game.getClipboard(0)));
-
-        options.add(new MenuOption(getString(R.string.game_menu_server_cmd), true,
-                () -> {
-                    ArrayList<String> serverCmds = game.getServerCmds();
-                    if (serverCmds.isEmpty()) {
-                        int themeResId = game.getApplicationInfo().theme;
-                        Context themedContext = new ContextThemeWrapper(dialogScreenContext, themeResId);
-                        new AlertDialog.Builder(themedContext)
-                                .setTitle(R.string.game_dialog_title_server_cmd_empty)
-                                .setMessage(R.string.game_dialog_message_server_cmd_empty)
-                                .show();
-                    } else {
-                        hideMenu();
-                        this.showServerCmd(serverCmds);
-                    }
-                }));
-
-        options.add(new MenuOption(getString(R.string.game_menu_toggle_keyboard), true,
-                game::toggleKeyboard));
-
-        options.add(new MenuOption(getString(game.isZoomModeEnabled() ? R.string.game_menu_disable_zoom_mode : R.string.game_menu_enable_zoom_mode), true,
-                game::toggleZoomMode));
-
-        if (dialogScreenContext == game) {
-            options.add(new MenuOption(getString(R.string.game_menu_rotate_screen), true,
-                    game::rotateScreen));
+        if (isMenuOpen()) {
+            return;
         }
-
-        options.add(new MenuOption(getString(R.string.game_menu_advanced), true,
-                () -> showAdvancedMenu(device)));
-
-        options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
-
-        showMenuDialog(getString(R.string.quick_menu_title), options.toArray(new MenuOption[options.size()]));
+        this.device = device;
+        currentDialog = new QuickMenu((Activity) dialogScreenContext);
+        showMainPage();
+        currentDialog.show();
     }
 
     @Override
