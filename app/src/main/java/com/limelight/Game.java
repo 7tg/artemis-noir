@@ -3855,6 +3855,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     }
 
     @Override
+    public void setAdaptiveTriggers(short controllerNumber, byte eventFlags, byte[] left, byte[] right) {
+        controllerHandler.handleSetAdaptiveTriggers(controllerNumber, eventFlags, left, right);
+    }
+
+    @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         if (!surfaceCreated) {
             throw new IllegalStateException("Surface changed before creation!");

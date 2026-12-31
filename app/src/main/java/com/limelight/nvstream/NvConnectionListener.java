@@ -20,4 +20,7 @@ public interface NvConnectionListener {
     void setMotionEventState(short controllerNumber, byte motionType, short reportRateHz);
 
     void setControllerLED(short controllerNumber, byte r, byte g, byte b);
+
+    // left and right are DualSense effects: the type byte followed by 10 parameters
+    void setAdaptiveTriggers(short controllerNumber, byte eventFlags, byte[] left, byte[] right);
 }

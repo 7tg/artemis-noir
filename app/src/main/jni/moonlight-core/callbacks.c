@@ -38,6 +38,7 @@ static jmethodID BridgeClSetHdrModeMethod;
 static jmethodID BridgeClRumbleTriggersMethod;
 static jmethodID BridgeClSetMotionEventStateMethod;
 static jmethodID BridgeClSetControllerLEDMethod;
+static jmethodID BridgeClSetAdaptiveTriggersMethod;
 static jbyteArray DecodedFrameBuffer;
 static jshortArray DecodedAudioBuffer;
 
@@ -102,6 +103,7 @@ Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
     BridgeClRumbleTriggersMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClRumbleTriggers", "(SSS)V");
     BridgeClSetMotionEventStateMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSetMotionEventState", "(SBS)V");
     BridgeClSetControllerLEDMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSetControllerLED", "(SBBB)V");
+    BridgeClSetAdaptiveTriggersMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSetAdaptiveTriggers", "(SB[B[B)V");
 }
 
 int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags) {
@@ -389,6 +391,33 @@ void BridgeClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, u
     }
 }
 
+static jbyteArray NewTriggerEffect(JNIEnv* env, uint8_t type, const uint8_t* params) {
+    jbyteArray effect = (*env)->NewByteArray(env, 1 + DS_EFFECT_PAYLOAD_SIZE);
+    if (effect != NULL) {
+        (*env)->SetByteArrayRegion(env, effect, 0, 1, (const jbyte*)&type);
+        (*env)->SetByteArrayRegion(env, effect, 1, DS_EFFECT_PAYLOAD_SIZE, (const jbyte*)params);
+    }
+    return effect;
+}
+
+void BridgeClSetAdaptiveTriggers(uint16_t controllerNumber, uint8_t eventFlags, uint8_t typeLeft, uint8_t typeRight, uint8_t* left, uint8_t* right) {
+    JNIEnv* env = GetThreadEnv();
+
+    jbyteArray leftEffect = NewTriggerEffect(env, typeLeft, left);
+    jbyteArray rightEffect = NewTriggerEffect(env, typeRight, right);
+    if (leftEffect != NULL && rightEffect != NULL) {
+        (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetAdaptiveTriggersMethod, controllerNumber, (jbyte)eventFlags, leftEffect, rightEffect);
+    }
+
+    // This thread stays attached for the whole stream, so local refs are never freed for us
+    (*env)->DeleteLocalRef(env, leftEffect);
+    (*env)->DeleteLocalRef(env, rightEffect);
+    if ((*env)->ExceptionCheck(env)) {
+        // We will crash here
+        (*JVM)->DetachCurrentThread(JVM);
+    }
+}
+
 void BridgeClLogMessage(const char* format, ...) {
     va_list va;
     va_start(va, format);
@@ -426,6 +455,7 @@ static CONNECTION_LISTENER_CALLBACKS BridgeConnListenerCallbacks = {
         .rumbleTriggers = BridgeClRumbleTriggers,
         .setMotionEventState = BridgeClSetMotionEventState,
         .setControllerLED = BridgeClSetControllerLED,
+        .setAdaptiveTriggers = BridgeClSetAdaptiveTriggers,
 };
 
 static bool

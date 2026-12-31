@@ -112,6 +112,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     );
 
     private final Vector2d inputVector = new Vector2d();
+    private final DualSenseTriggers dualSenseTriggers = new DualSenseTriggers();
 
     private final SparseArray<InputDeviceContext> inputDeviceContexts = new SparseArray<>();
     private final SparseArray<UsbDeviceContext> usbDeviceContexts = new SparseArray<>();
@@ -293,6 +294,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             deviceContext.destroy();
         }
 
+        dualSenseTriggers.reset();
         deviceVibrator.cancel();
     }
 
@@ -2452,6 +2454,21 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                     backgroundThreadHandler.removeCallbacks(deviceContext.setLedStateRunnable);
                     backgroundThreadHandler.post(deviceContext.setLedStateRunnable);
                 }
+            }
+        }
+    }
+
+    public void handleSetAdaptiveTriggers(short controllerNumber, byte eventFlags, byte[] left, byte[] right) {
+        if (stopped) {
+            return;
+        }
+
+        for (int i = 0; i < inputDeviceContexts.size(); i++) {
+            InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
+            if (deviceContext.controllerNumber == controllerNumber &&
+                    deviceContext.vendorId == 0x054c && deviceContext.productId == 0x0ce6) { // DualSense
+                dualSenseTriggers.setEffects(eventFlags, left, right);
+                return;
             }
         }
     }
