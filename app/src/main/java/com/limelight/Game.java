@@ -17,6 +17,7 @@ import com.limelight.binding.input.MouseDeltaRotator;
 import com.limelight.binding.input.capture.InputCaptureManager;
 import com.limelight.binding.input.capture.InputCaptureProvider;
 import com.limelight.binding.input.touch.AbsoluteTouchContext;
+import com.limelight.binding.input.touch.ControllerTouchpad;
 import com.limelight.binding.input.touch.RelativeTouchContext;
 import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.binding.input.evdev.EvdevListener;
@@ -148,6 +149,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     // Only 2 touches are supported
     private final TouchContext[] touchContextMap = new TouchContext[2];
+    private ControllerTouchpad controllerTouchpad;
     private final TouchContext[] trackpadContextMap = new TouchContext[2];
     private PanZoomHandler panZoomHandler;
     private long threeFingerDownTime = 0;
@@ -810,6 +812,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 httpsPort, uniqueId, config,
                 PlatformBinding.getCryptoProvider(this), serverCert);
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
+        controllerTouchpad = new ControllerTouchpad(controllerHandler.touchscreenTouchpad, getResources().getDisplayMetrics().density);
         keyboardTranslator = new KeyboardTranslator(prefConfig);
 
         InputManager inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
@@ -3179,6 +3182,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                         }
                     }
 
+                    if (prefConfig.touchscreenControllerTouchpad) {
+                        View touchView = view != null ? view : streamContainer;
+                        controllerTouchpad.onTouch(event, touchView.getWidth(), touchView.getHeight());
+                        return true;
+                    }
+
                     if (prefConfig.enableMultiTouchScreen && !prefConfig.touchscreenTrackpad && trySendTouchEvent(view, event)) {
                         // If this host supports touch events and absolute touch is enabled,
                         // send it directly as a touch event.
@@ -4240,6 +4249,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     }
 
     private void applyMouseMode(int mode) {
+        controllerTouchpad.cancel();
+        prefConfig.touchscreenControllerTouchpad = mode == PreferenceConfiguration.MOUSE_MODE_CONTROLLER_TOUCHPAD;
+
         switch (mode) {
             case 0: // Multi-touch
                 prefConfig.enableMultiTouchScreen = true;
@@ -4247,6 +4259,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 break;
             case 1: // Normal mouse
             case 5: // Normal mouse with swapped buttons
+            case PreferenceConfiguration.MOUSE_MODE_CONTROLLER_TOUCHPAD:
                 prefConfig.enableMultiTouchScreen = false;
                 prefConfig.touchscreenTrackpad = false;
                 break;

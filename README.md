@@ -7,6 +7,9 @@ This is a personal fork of [ClassicOldSong's Artemis](https://github.com/Classic
 - All unreleased Artemis development from the `moonlight-noir` branch
 - Upstream [Moonlight v12.2](https://github.com/moonlight-stream/moonlight-android/releases/tag/v12.2) merged in: Android 16.1 native keyboard capture, controller LED crash/ANR fixes, libopus 1.6.1 + OpenSSL 4.0.2, OkHttp 5.5, jmDNS 3.6.3 with desugaring fix, new translations
 - **Touchpad rotation fix** (Settings → Input → Touchpad rotation fix): corrects touchpads that move the cursor at a right angle to your finger, such as Samsung Book Cover Keyboards on Galaxy Tab S tablets. Fixes cursor motion, two-finger scrolling, and flick momentum. Use **Auto (follow screen rotation)**; if your device rotates the other way, pick 90°/180°/270° manually (Tab S9: 270°). Addresses [moonlight-android#1028](https://github.com/moonlight-stream/moonlight-android/issues/1028) and [#1240](https://github.com/moonlight-stream/moonlight-android/issues/1240).
+- **Show controller as Xbox controller** (Settings → Input): the PC sees any connected controller as an Xbox controller. Motion sensors, touchpad, light bar and adaptive triggers are then not available to games.
+- **Controller touchpad** touchscreen mode: the screen acts as the touchpad of a PlayStation controller. Tap to click, hold to press.
+- **Adaptive triggers on a PlayStation Portal running Android** (experimental): only works where apps are allowed to write to `/dev/dualsense`, which stock SELinux rules block.
 
 ## Install with Obtainium
 

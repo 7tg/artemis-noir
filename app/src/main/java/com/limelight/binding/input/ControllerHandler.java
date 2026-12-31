@@ -36,6 +36,7 @@ import android.widget.Toast;
 
 import com.limelight.GameMenu;
 import com.limelight.LimeLog;
+import com.limelight.binding.input.touch.ControllerTouchpad;
 import com.limelight.R;
 import com.limelight.binding.input.driver.AbstractController;
 import com.limelight.binding.input.driver.UsbDriverListener;
@@ -110,6 +111,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
             // FIXME: Paddles?
     );
+
+    // What an Xbox controller can do. Reporting more could make the host pick another type.
+    private static final short XBOX_CAPABILITIES = MoonBridge.LI_CCAP_ANALOG_TRIGGERS | MoonBridge.LI_CCAP_RUMBLE |
+            MoonBridge.LI_CCAP_TRIGGER_RUMBLE | MoonBridge.LI_CCAP_BATTERY_STATE;
 
     private final Vector2d inputVector = new Vector2d();
     private final DualSenseTriggers dualSenseTriggers = new DualSenseTriggers();
@@ -1271,6 +1276,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             }
         }
         if (defaultContext.controllerNumber == controllerNumber) {
+            if (touchscreenTouchpadPressed) {
+                inputMap |= ControllerPacket.TOUCHPAD_FLAG;
+            }
             inputMap |= defaultContext.inputMap;
             leftTrigger |= maxByMagnitude(leftTrigger, defaultContext.leftTrigger);
             rightTrigger |= maxByMagnitude(rightTrigger, defaultContext.rightTrigger);
@@ -2955,6 +2963,26 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         return true;
     }
 
+    private boolean touchscreenTouchpadPressed;
+
+    /** Plays the touchscreen as the first controller's touchpad. */
+    public final ControllerTouchpad.Output touchscreenTouchpad = new ControllerTouchpad.Output() {
+        @Override
+        public void touch(byte type, int pointerId, float x, float y, float pressure) {
+            if (!stopped) {
+                conn.sendControllerTouchEvent((byte)defaultContext.controllerNumber, type, pointerId, x, y, pressure);
+            }
+        }
+
+        @Override
+        public void button(boolean pressed) {
+            touchscreenTouchpadPressed = pressed;
+            if (!stopped) {
+                sendControllerInputPacket(defaultContext);
+            }
+        }
+    };
+
     public void reportOscState(int buttonFlags,
                                short leftStickX, short leftStickY,
                                short rightStickX, short rightStickY,
@@ -3373,7 +3401,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             }
 
             byte reportedType;
-            if (type != MoonBridge.LI_CTYPE_PS && sensorManager != null) {
+            if (prefConfig.gamepadAsXbox) {
+                reportedType = MoonBridge.LI_CTYPE_XBOX;
+            }
+            else if (type != MoonBridge.LI_CTYPE_PS && sensorManager != null) {
                 // Override the detected controller type if we're emulating motion sensors on an Xbox controller
                 Toast.makeText(activityContext, activityContext.getResources().getText(R.string.toast_controller_type_changed), Toast.LENGTH_LONG).show();
                 reportedType = MoonBridge.LI_CTYPE_UNKNOWN;
@@ -3403,6 +3434,20 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 if (hasButtonUnderTouchpad(inputDevice, type)) {
                     supportedButtonFlags |= ControllerPacket.TOUCHPAD_FLAG;
                 }
+            }
+
+            // The host only creates a touchpad if the controller has one
+            if (prefConfig.touchscreenControllerTouchpad && controllerNumber == defaultContext.controllerNumber) {
+                capabilities |= MoonBridge.LI_CCAP_TOUCHPAD;
+                supportedButtonFlags |= ControllerPacket.TOUCHPAD_FLAG;
+                if (!prefConfig.gamepadAsXbox) {
+                    reportedType = MoonBridge.LI_CTYPE_PS;
+                }
+            }
+
+            if (prefConfig.gamepadAsXbox) {
+                supportedButtonFlags &= ~ControllerPacket.TOUCHPAD_FLAG;
+                capabilities &= XBOX_CAPABILITIES;
             }
 
             conn.sendControllerArrivalEvent((byte)controllerNumber, getActiveControllerMask(),
@@ -3500,6 +3545,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             byte type = device.getType();
             short capabilities = device.getCapabilities();
 
+            if (prefConfig.gamepadAsXbox) {
+                conn.sendControllerArrivalEvent((byte)controllerNumber, getActiveControllerMask(), MoonBridge.LI_CTYPE_XBOX,
+                        device.getSupportedButtonFlags() & ~ControllerPacket.TOUCHPAD_FLAG, (short)(capabilities & XBOX_CAPABILITIES));
+                return;
+            }
+
             // Report sensors if the input device has them or we're using built-in sensors for a built-in controller
             if (type != MoonBridge.LI_CTYPE_PS && type != MoonBridge.LI_CTYPE_NINTENDO && sensorManager != null) {
                 if (sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null) {
@@ -3518,8 +3569,15 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 });
             }
 
+            int supportedButtonFlags = device.getSupportedButtonFlags();
+            if (prefConfig.touchscreenControllerTouchpad && controllerNumber == defaultContext.controllerNumber) {
+                type = MoonBridge.LI_CTYPE_PS;
+                capabilities |= MoonBridge.LI_CCAP_TOUCHPAD;
+                supportedButtonFlags |= ControllerPacket.TOUCHPAD_FLAG;
+            }
+
             conn.sendControllerArrivalEvent((byte)controllerNumber, getActiveControllerMask(),
-                    type, device.getSupportedButtonFlags(), capabilities);
+                    type, supportedButtonFlags, capabilities);
         }
     }
 }
